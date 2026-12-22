@@ -700,6 +700,8 @@ NTSTATUS LepGlobalData::HookKernel32Routines(PVOID Kernel32)
 
     WriteLog(L"hook k32: %p", Status);
 
+    HookFakeTimeKernel(Kernel32);
+
     if (GetEnvironment()->HookUILanguageMode == 1 &&
         HookedModule != nullptr &&
         RtlEqualUnicodeString(&HookedModule->BaseDllName, &USTR(L"KERNEL32.dll"), TRUE))

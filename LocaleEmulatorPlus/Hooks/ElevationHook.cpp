@@ -548,25 +548,31 @@ NTSTATUS LepGlobalData::UnHookElevationRoutines(PVOID ModuleBase)
 NTSTATUS LepGlobalData::HookShell32Routines(PVOID Shell32)
 {
     g_Shell32ModuleBase = Shell32;
-    return HookElevationRoutines(Shell32);
+    NTSTATUS ElevStatus = HookElevationRoutines(Shell32);
+    NTSTATUS SaveStatus = HookSaveDirShell32(Shell32);
+    return NT_SUCCESS(ElevStatus) ? SaveStatus : ElevStatus;
 }
 
 NTSTATUS LepGlobalData::UnHookShell32Routines()
 {
     PVOID Base = g_Shell32ModuleBase;
     g_Shell32ModuleBase = nullptr;
+    UnHookSaveDirShell32();
     return Base != nullptr ? UnHookElevationRoutines(Base) : STATUS_SUCCESS;
 }
 
 NTSTATUS LepGlobalData::HookWindowsStorageRoutines(PVOID WindowsStorage)
 {
     g_WindowsStorageModuleBase = WindowsStorage;
-    return HookElevationRoutines(WindowsStorage);
+    NTSTATUS ElevStatus = HookElevationRoutines(WindowsStorage);
+    NTSTATUS SaveStatus = HookSaveDirWindowsStorage(WindowsStorage);
+    return NT_SUCCESS(ElevStatus) ? SaveStatus : ElevStatus;
 }
 
 NTSTATUS LepGlobalData::UnHookWindowsStorageRoutines()
 {
     PVOID Base = g_WindowsStorageModuleBase;
     g_WindowsStorageModuleBase = nullptr;
+    UnHookSaveDirWindowsStorage();
     return Base != nullptr ? UnHookElevationRoutines(Base) : STATUS_SUCCESS;
 }

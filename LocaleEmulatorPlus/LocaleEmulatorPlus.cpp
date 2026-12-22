@@ -251,6 +251,13 @@ NTSTATUS LepGlobalData::Initialize(PLEP_BOOTSTRAP_PAYLOAD Payload, BOOL OwnPaylo
         WriteLog(L"init stage InitRegistryRedirectionMode end status=%08X entries=%p",
                  Status, this->RegistryRedirectionEntry.GetSize());
         FAIL_RETURN(Status);
+
+        if (Environment->RedirectSaveDir != 0 && Environment->SaveDirPath[0] != 0)
+        {
+            NTSTATUS SaveRegStatus = this->InitSaveDirRegistryRedirection();
+            WriteLog(L"init stage InitSaveDirRegistryRedirection end status=%08X entries=%p",
+                     SaveRegStatus, this->RegistryRedirectionEntry.GetSize());
+        }
 #if ML_AMD64 && defined(LEP_X64_CRASH_PROBE)
         if (LEP_X64_CRASH_PROBE == 20 && this->RegistryRedirectionEntry.GetSize() == 0)
             return STATUS_DLL_INIT_FAILED;
@@ -584,6 +591,61 @@ NTSTATUS LepGlobalData::InitRegistryRedirectionMode(ULONG Mode)
         : InitRegistryRedirection(ExtendedEntries, countof(ExtendedEntries));
 }
 
+NTSTATUS LepGlobalData::InitSaveDirRegistryRedirection()
+{
+    PCLEP_RUNTIME_ENVIRONMENT Env = GetEnvironment();
+    if (Env == nullptr || Env->RedirectSaveDir == 0 || Env->SaveDirPath[0] == 0)
+        return STATUS_SUCCESS;
+
+    WCHAR DocsPath[MAX_PATH];
+    WCHAR AppDataPath[MAX_PATH];
+    WCHAR LocalAppDataPath[MAX_PATH];
+
+    if (!LepBuildSaveSubPath(Env->SaveDirPath, L"Documents", DocsPath, countof(DocsPath)) ||
+        !LepBuildSaveSubPath(Env->SaveDirPath, L"AppData\\Roaming", AppDataPath, countof(AppDataPath)) ||
+        !LepBuildSaveSubPath(Env->SaveDirPath, L"AppData\\Local", LocalAppDataPath, countof(LocalAppDataPath)))
+    {
+        return STATUS_NAME_TOO_LONG;
+    }
+
+    ULONG_PTR DocsSize = (LepStringLengthW(DocsPath) + 1) * sizeof(WCHAR);
+    ULONG_PTR AppDataSize = (LepStringLengthW(AppDataPath) + 1) * sizeof(WCHAR);
+    ULONG_PTR LocalAppDataSize = (LepStringLengthW(LocalAppDataPath) + 1) * sizeof(WCHAR);
+
+    static const WCHAR ShellFoldersKey[]     = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Shell Folders";
+    static const WCHAR UserShellFoldersKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\User Shell Folders";
+
+    REGISTRY_REDIRECTION_CONFIG Entries[] =
+    {
+        {
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"Personal", REG_SZ, },
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"Personal", REG_SZ, DocsPath, DocsSize },
+        },
+        {
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"AppData", REG_SZ, },
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"AppData", REG_SZ, AppDataPath, AppDataSize },
+        },
+        {
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"Local AppData", REG_SZ, },
+            { HKEY_CURRENT_USER, ShellFoldersKey, L"Local AppData", REG_SZ, LocalAppDataPath, LocalAppDataSize },
+        },
+        {
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"Personal", REG_EXPAND_SZ, },
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"Personal", REG_EXPAND_SZ, DocsPath, DocsSize },
+        },
+        {
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"AppData", REG_EXPAND_SZ, },
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"AppData", REG_EXPAND_SZ, AppDataPath, AppDataSize },
+        },
+        {
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"Local AppData", REG_EXPAND_SZ, },
+            { HKEY_CURRENT_USER, UserShellFoldersKey, L"Local AppData", REG_EXPAND_SZ, LocalAppDataPath, LocalAppDataSize },
+        },
+    };
+
+    return InitRegistryRedirection(Entries, countof(Entries));
+}
+
 NTSTATUS LepGlobalData::InitAdvancedRegistryRedirection(PCWSTR LocaleName, USHORT LocaleNameLength)
 {
     static const WCHAR Hex[] = L"0123456789ABCDEF";
@@ -652,6 +714,12 @@ PDLL_HOOK_ENTRY LookupDllHookEntry(PCUNICODE_STRING BaseDllName)
         { RTL_CONSTANT_STRING(L"KERNEL32.dll"),         &LepGlobalData::HookKernel32Routines,        &LepGlobalData::UnHookKernel32Routines },
         { RTL_CONSTANT_STRING(L"Windows.Storage.dll"),  &LepGlobalData::HookWindowsStorageRoutines,  &LepGlobalData::UnHookWindowsStorageRoutines },
         { RTL_CONSTANT_STRING(L"shell32.dll"),          &LepGlobalData::HookShell32Routines,         &LepGlobalData::UnHookShell32Routines },
+        { RTL_CONSTANT_STRING(L"d3d9.dll"),             &LepGlobalData::HookD3d9Routines,            &LepGlobalData::UnHookD3d9Routines },
+        { RTL_CONSTANT_STRING(L"ddraw.dll"),            &LepGlobalData::HookDDrawRoutines,           &LepGlobalData::UnHookDDrawRoutines },
+        { RTL_CONSTANT_STRING(L"dxgi.dll"),             &LepGlobalData::HookDxgiRoutines,            &LepGlobalData::UnHookDxgiRoutines },
+        { RTL_CONSTANT_STRING(L"ws2_32.dll"),           &LepGlobalData::HookWs2Routines,             &LepGlobalData::UnHookWs2Routines },
+        { RTL_CONSTANT_STRING(L"winhttp.dll"),          &LepGlobalData::HookWinHttpRoutines,         &LepGlobalData::UnHookWinHttpRoutines },
+        { RTL_CONSTANT_STRING(L"wininet.dll"),          &LepGlobalData::HookWinInetRoutines,         &LepGlobalData::UnHookWinInetRoutines },
     };
 
     PDLL_HOOK_ENTRY Entry;
@@ -742,6 +810,17 @@ NTSTATUS LepGlobalData::UnInitialize()
     }
 
 #if !LEP_DIAG_PROCESS_ONLY
+    UnHookWinInetRoutines();
+    UnHookWinHttpRoutines();
+    UnHookWs2Routines();
+    UnHookDxgiRoutines();
+    UnHookDDrawRoutines();
+    UnHookD3d9Routines();
+    UnHookSaveDirMigration();
+    UnHookRegWriteTracker();
+    UnHookFakeTimeRoutines();
+    UnHookSaveDirWindowsStorage();
+    UnHookSaveDirShell32();
     UnHookElevationRoutines();
     UnHookGdi32Routines();
     UnHookUser32Routines();

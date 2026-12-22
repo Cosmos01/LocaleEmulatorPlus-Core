@@ -240,17 +240,44 @@ typedef struct
     WCHAR                           TimezoneId[128];
     WCHAR                           StandardNameOverride[32];
     WCHAR                           DaylightNameOverride[32];
+    ULONG                           RedirectSaveDir;
+    ULONG                           SaveDirFlags;
+    WCHAR                           SaveDirPath[MAX_PATH];
+    ULONG                           EnableFakeTime;
+    ULONG                           FakeTimeFlags;
+    SYSTEMTIME                      FakeLocalTime;
+    ULONG                           DisableFullscreen;
+    ULONG                           DisplayFlags;
+    ULONG                           ProxyMode;
+    ULONG                           ProxyPort;
+    WCHAR                           ProxyHost[128];
 
 } LOCALE_EMULATOR_PLUS_ENVIRONMENT_BLOCK, *PLOCALE_EMULATOR_PLUS_ENVIRONMENT_BLOCK, LEPB, *PLEPB;
 
-#define LEP_ENVIRONMENT_VERSION 4
+#define LEP_ENVIRONMENT_VERSION 5
 #define LEP_UI_LANGUAGE_MODE_MAX 2
 #define LEP_REGISTRY_REDIRECTION_MODE_MAX 2
+#define LEP_SAVEDIR_FLAG_AUTO_MIGRATE_COPY 0x00000001u
+#define LEP_SAVEDIR_FLAG_AUTO_MIGRATE_MOVE 0x00000002u
+#define LEP_PROXY_MODE_NONE   0u
+#define LEP_PROXY_MODE_SOCKS5 1u
+#define LEP_PROXY_MODE_HTTP   2u
 
-static_assert(sizeof(LEPB) == 416, "LEPB ABI v4 size mismatch");
+static_assert(sizeof(LEPB) == 1240, "LEPB ABI v5 size mismatch");
 static_assert(offsetof(LEPB, TimezoneId) == 32, "LEPB time-zone ID offset mismatch");
 static_assert(offsetof(LEPB, StandardNameOverride) == 288, "LEPB standard-name offset mismatch");
 static_assert(offsetof(LEPB, DaylightNameOverride) == 352, "LEPB daylight-name offset mismatch");
+static_assert(offsetof(LEPB, RedirectSaveDir) == 416, "LEPB redirect-save-dir offset mismatch");
+static_assert(offsetof(LEPB, SaveDirFlags) == 420, "LEPB save-dir-flags offset mismatch");
+static_assert(offsetof(LEPB, SaveDirPath) == 424, "LEPB save-dir-path offset mismatch");
+static_assert(offsetof(LEPB, EnableFakeTime) == 944, "LEPB enable-fake-time offset mismatch");
+static_assert(offsetof(LEPB, FakeTimeFlags) == 948, "LEPB fake-time-flags offset mismatch");
+static_assert(offsetof(LEPB, FakeLocalTime) == 952, "LEPB fake-local-time offset mismatch");
+static_assert(offsetof(LEPB, DisableFullscreen) == 968, "LEPB disable-fullscreen offset mismatch");
+static_assert(offsetof(LEPB, DisplayFlags) == 972, "LEPB display-flags offset mismatch");
+static_assert(offsetof(LEPB, ProxyMode) == 976, "LEPB proxy-mode offset mismatch");
+static_assert(offsetof(LEPB, ProxyPort) == 980, "LEPB proxy-port offset mismatch");
+static_assert(offsetof(LEPB, ProxyHost) == 984, "LEPB proxy-host offset mismatch");
 
 // Serialized configuration consumed by Core and inherited by every child.
 // Public LEPB versions are resolved into this format only at the Loader boundary.
@@ -265,11 +292,26 @@ typedef struct
     ULONG RegistryRedirectionMode;
     ULONG HookUILanguageMode;
     RTL_TIME_ZONE_INFORMATION Timezone;
+    ULONG RedirectSaveDir;
+    ULONG SaveDirFlags;
+    WCHAR SaveDirPath[MAX_PATH];
+    ULONG EnableFakeTime;
+    LONGLONG FakeTimeOffset;
+    ULONG DisableFullscreen;
+    ULONG DisplayFlags;
+    ULONG ProxyMode;
+    ULONG ProxyPort;
+    ULONG ProxyIpV4;
+    ULONG ProxyFlags;
+    WCHAR ProxyHost[128];
 } LEP_RUNTIME_ENVIRONMENT, *PLEP_RUNTIME_ENVIRONMENT;
 typedef const LEP_RUNTIME_ENVIRONMENT* PCLEP_RUNTIME_ENVIRONMENT;
 
-#define LEP_RUNTIME_ENVIRONMENT_VERSION 1
-static_assert(sizeof(LEP_RUNTIME_ENVIRONMENT) == 204, "Runtime environment layout mismatch");
+#define LEP_RUNTIME_ENVIRONMENT_VERSION 2
+static_assert(sizeof(LEP_RUNTIME_ENVIRONMENT) == 1024, "Runtime environment layout mismatch");
+static_assert(offsetof(LEP_RUNTIME_ENVIRONMENT, FakeTimeOffset) == 736, "Runtime environment FakeTimeOffset alignment mismatch");
+static_assert(offsetof(LEP_RUNTIME_ENVIRONMENT, DisableFullscreen) == 744, "Runtime environment DisableFullscreen alignment mismatch");
+static_assert(offsetof(LEP_RUNTIME_ENVIRONMENT, ProxyMode) == 752, "Runtime environment ProxyMode alignment mismatch");
 
 #if ML_AMD64
 #define LDR_LOAD_DLL_BACKUP_SIZE 14
@@ -398,7 +440,10 @@ inline BOOL LepValidateRuntimeEnvironment(PCLEP_RUNTIME_ENVIRONMENT Environment)
         Environment->RegistryRedirectionMode <= LEP_REGISTRY_REDIRECTION_MODE_MAX &&
         Environment->HookUILanguageMode <= LEP_UI_LANGUAGE_MODE_MAX &&
         LepStringTerminated(Environment->Timezone.StandardName, countof(Environment->Timezone.StandardName)) &&
-        LepStringTerminated(Environment->Timezone.DaylightName, countof(Environment->Timezone.DaylightName));
+        LepStringTerminated(Environment->Timezone.DaylightName, countof(Environment->Timezone.DaylightName)) &&
+        LepStringTerminated(Environment->SaveDirPath, countof(Environment->SaveDirPath)) &&
+        LepStringTerminated(Environment->ProxyHost, countof(Environment->ProxyHost)) &&
+        (Environment->RedirectSaveDir == 0 || Environment->SaveDirPath[0] != 0);
 }
 
 inline BOOL LepValidateBootstrapPayload(PLEP_BOOTSTRAP_PAYLOAD Payload)
@@ -861,6 +906,56 @@ public:
         API_POINTER(EnumFontFamiliesExA)        StubEnumFontFamiliesExA;
         API_POINTER(EnumFontFamiliesExW)        StubEnumFontFamiliesExW;
         PVOID                                   StubAicLaunchAdminProcess;
+
+        struct
+        {
+            PVOID StubSHGetFolderPathW;
+            PVOID StubSHGetFolderPathA;
+            PVOID StubSHGetSpecialFolderPathW;
+            PVOID StubSHGetSpecialFolderPathA;
+            PVOID StubSHGetKnownFolderPath;
+            PVOID StubSHGetFolderPathAndSubDirW;
+            PVOID StubSHGetFolderPathAndSubDirA;
+            PVOID StubSHGetFolderLocation;
+            PVOID StubSHGetSpecialFolderLocation;
+        } Shell32SaveDir, WinStorageSaveDir;
+
+        struct
+        {
+            PVOID StubRtlGetSystemTimePrecise;
+            PVOID StubNtQuerySystemTime;
+            PVOID StubGetSystemTimeAsFileTime;
+            PVOID StubGetSystemTimePreciseAsFileTime;
+            PVOID StubGetSystemTime;
+            PVOID StubGetLocalTime;
+        } FakeTime;
+
+        struct
+        {
+            PVOID StubChangeDisplaySettingsA;
+            PVOID StubChangeDisplaySettingsW;
+            PVOID StubChangeDisplaySettingsExA;
+            PVOID StubChangeDisplaySettingsExW;
+            PVOID StubDirect3DCreate9;
+            PVOID StubDirect3DCreate9Ex;
+            PVOID StubDirectDrawCreate;
+            PVOID StubDirectDrawCreateEx;
+            PVOID StubCreateDXGIFactory;
+            PVOID StubCreateDXGIFactory1;
+            PVOID StubCreateDXGIFactory2;
+        } Fullscreen;
+
+        struct
+        {
+            PVOID StubConnect;
+            PVOID StubWSAConnect;
+            PVOID StubGetAddrInfo;
+            PVOID StubGetAddrInfoW;
+            PVOID StubGetHostByName;
+            PVOID StubWinHttpOpen;
+            PVOID StubInternetOpenA;
+            PVOID StubInternetOpenW;
+        } Proxy;
     } HookStub;
 
     ULONG_PTR DefaultEditCharsetOffset;
@@ -1009,6 +1104,7 @@ public:
     NTSTATUS UnInitialize();
     NTSTATUS InitRegistryRedirection(PREGISTRY_REDIRECTION_CONFIG Config, ULONG_PTR Count);
     NTSTATUS InitRegistryRedirectionMode(ULONG Mode);
+    NTSTATUS InitSaveDirRegistryRedirection();
     NTSTATUS InitAdvancedRegistryRedirection(PCWSTR LocaleName, USHORT LocaleNameLength);
     NTSTATUS BuildBootstrapPayload(PCWSTR FullPath, PLEP_BOOTSTRAP_PAYLOAD* Payload, PULONG PayloadSize);
 
@@ -1030,6 +1126,32 @@ public:
 
     NTSTATUS HookElevationRoutines(PVOID ModuleBase);
     NTSTATUS UnHookElevationRoutines(PVOID ModuleBase = nullptr);
+    NTSTATUS HookSaveDirShell32(PVOID Shell32);
+    NTSTATUS UnHookSaveDirShell32();
+    NTSTATUS HookSaveDirWindowsStorage(PVOID WindowsStorage);
+    NTSTATUS UnHookSaveDirWindowsStorage();
+    NTSTATUS HookFakeTimeNtdll(PVOID Ntdll);
+    NTSTATUS HookFakeTimeKernel(PVOID KernelModule);
+    NTSTATUS UnHookFakeTimeRoutines();
+    NTSTATUS HookSaveDirMigration();
+    NTSTATUS UnHookSaveDirMigration();
+
+    NTSTATUS HookRegWriteTracker();
+    NTSTATUS UnHookRegWriteTracker();
+    NTSTATUS HookFullscreenUser32(PVOID User32);
+    NTSTATUS UnHookFullscreenUser32();
+    NTSTATUS HookD3d9Routines(PVOID D3d9);
+    NTSTATUS UnHookD3d9Routines();
+    NTSTATUS HookDDrawRoutines(PVOID DDraw);
+    NTSTATUS UnHookDDrawRoutines();
+    NTSTATUS HookDxgiRoutines(PVOID Dxgi);
+    NTSTATUS UnHookDxgiRoutines();
+    NTSTATUS HookWs2Routines(PVOID Ws2);
+    NTSTATUS UnHookWs2Routines();
+    NTSTATUS HookWinHttpRoutines(PVOID WinHttp);
+    NTSTATUS UnHookWinHttpRoutines();
+    NTSTATUS HookWinInetRoutines(PVOID WinInet);
+    NTSTATUS UnHookWinInetRoutines();
     NTSTATUS HookShell32Routines(PVOID Shell32);
     NTSTATUS UnHookShell32Routines();
     NTSTATUS HookWindowsStorageRoutines(PVOID WindowsStorage);

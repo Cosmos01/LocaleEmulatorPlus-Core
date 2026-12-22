@@ -3809,6 +3809,7 @@ NTSTATUS LepGlobalData::HookUser32Routines(PVOID User32)
         WriteLog(L"user32 patch eat status=%08X", Status);
 #endif
 
+        HookFullscreenUser32(User32);
         return Status;
     }
 #endif
@@ -3909,6 +3910,7 @@ NTSTATUS LepGlobalData::HookUser32Routines(PVOID User32)
 #endif
 
 #endif
+    HookFullscreenUser32(User32);
     return Status;
 }
 
@@ -3961,6 +3963,7 @@ NTSTATUS LepGlobalData::UnHookUser32Routines()
     Mp::RestoreMemory(HookStub.StubGetDCEx);
     Mp::RestoreMemory(HookStub.StubGetWindowDC);
 
+    UnHookFullscreenUser32();
     Mp::RestoreMemory(HookStub.StubBeginPaint);
 
     if (AtomAnsiProc != 0)

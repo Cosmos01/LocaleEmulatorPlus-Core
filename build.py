@@ -20,9 +20,15 @@ kCoreSources = (
     "HandleTable.cpp",
     "Hooks/ElevationHook.cpp",
     "Hooks/ElevationLocator.cpp",
+    "Hooks/FakeTimeHook.cpp",
+    "Hooks/FullscreenHook.cpp",
     "Hooks/Gdi32Hook.cpp",
     "Hooks/Kernel32Hook.cpp",
     "Hooks/NtdllHook.cpp",
+    "Hooks/ProxyHook.cpp",
+    "Hooks/RegWriteTracker.cpp",
+    "Hooks/SaveDirHook.cpp",
+    "Hooks/SaveDirMigration.cpp",
     "Hooks/User32Hook.cpp",
     "Hooks/User32Environment.cpp",
     "LocaleEmulatorPlus.cpp",
@@ -47,6 +53,9 @@ def parseOptions(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--sdk-root", dest="sdkRoot", type=Path,
                         default=os.environ.get("SDK_ROOT") or r"C:\Program Files (x86)\Windows Kits\10")
     parser.add_argument("--sdk-version", dest="sdkVersion", default=os.environ.get("SDK_VER") or "10.0.26100.0")
+    parser.add_argument("--km-include", dest="kmInclude", type=Path,
+                        default=os.environ.get("KM_INCLUDE") or None,
+                        help="optional override directory for km headers (e.g. ntnls.h)")
     parser.add_argument("--no-log", dest="noLog", action="store_true", help="disable logging")
     parser.add_argument("--diag-init", dest="diagInit", action="store_true", help="show initialization diagnostic dialogs")
     parser.add_argument("--diag-input", dest="diagInput", action="store_true", help="enable PID-armed input diagnostics in existing hooks")
@@ -65,6 +74,7 @@ class BuildConfig:
     vcTools: Path
     sdkRoot: Path
     sdkVersion: str
+    kmInclude: Path | None
     logEnabled: bool
     deployDir: Path | None
     diagInit: bool = False
@@ -80,11 +90,15 @@ class BuildConfig:
     def sdkInclude(self) -> Path:
         return self.sdkRoot / "Include" / self.sdkVersion
 
+    @property
+    def effectiveKmInclude(self) -> Path:
+        return self.kmInclude if self.kmInclude is not None else (self.sdkInclude / "km")
+
     def preflight(self, architectures: tuple[str, ...]) -> None:
         """Check every selected toolchain before producing partial output."""
         files = [self.linker, self.sdkInclude / "um/winnt.h"]
-        directories = [self.vcTools / "include"]
-        directories += [self.sdkInclude / name for name in ("ucrt", "shared", "um", "km")]
+        directories = [self.vcTools / "include", self.effectiveKmInclude]
+        directories += [self.sdkInclude / name for name in ("ucrt", "shared", "um")]
         for arch in architectures:
             host = self.vcTools / "bin/Hostx64" / arch
             files += [host / "cl.exe", host / "lib.exe"]
@@ -121,7 +135,8 @@ class NativeBuild:
         ]
         self.includes = [f"/I{path}" for path in (
             self.core, config.vcTools / "include",
-            *(config.sdkInclude / name for name in ("ucrt", "shared", "um", "km")),
+            *(config.sdkInclude / name for name in ("ucrt", "shared", "um")),
+            config.effectiveKmInclude,
         )]
         self.libraryPaths = [f"/libpath:{path}" for path in (
             config.sdkRoot / "Lib" / config.sdkVersion / "um" / arch,
@@ -259,6 +274,7 @@ def main(argv: list[str] | None = None) -> int:
             root=kScriptRoot,
             vcTools=options.vsRoot.resolve() / "VC/Tools/MSVC" / options.msvcVersion,
             sdkRoot=options.sdkRoot.resolve(), sdkVersion=options.sdkVersion,
+            kmInclude=options.kmInclude.resolve() if options.kmInclude else None,
             logEnabled=not options.noLog,
             diagInit=options.diagInit,
             diagInput=options.diagInput,

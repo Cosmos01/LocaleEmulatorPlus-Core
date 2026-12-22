@@ -7,6 +7,11 @@
 #include "Hooks\NtdllHook.h"
 #include "Hooks\User32Hook.h"
 #include "Hooks\Gdi32Hook.h"
+#include "Hooks\SaveDirHook.h"
+#include "Hooks\SaveDirMigration.h"
+#include "Hooks\FakeTimeHook.h"
+#include "Hooks\FullscreenHook.h"
+#include "Hooks\ProxyHook.h"
 #include "Utility\Utility.h"
 #include "SectionProtector.h"
 

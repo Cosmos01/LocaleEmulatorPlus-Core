@@ -852,10 +852,9 @@ static NTSTATUS LepWriteVirtualKeyValue(
         return STATUS_BUFFER_TOO_SMALL;
     if (KeyValueInformation == nullptr)
         return STATUS_ACCESS_VIOLATION;
-    if (Length < RequiredLength)
-        return STATUS_BUFFER_OVERFLOW;
 
-    ZeroMemory(KeyValueInformation, RequiredLength);
+    ULONG WriteBytes = Length < RequiredLength ? Length : RequiredLength;
+    ZeroMemory(KeyValueInformation, WriteBytes);
     switch (InformationClass)
     {
         case KeyValueBasicInformation:
@@ -864,7 +863,9 @@ static NTSTATUS LepWriteVirtualKeyValue(
                 (PKEY_VALUE_BASIC_INFORMATION)KeyValueInformation;
             Information->Type = DataType;
             Information->NameLength = ValueName->Length;
-            CopyMemory(Information->Name, ValueName->Buffer, ValueName->Length);
+            ULONG CopyLen = WriteBytes > MinimumLength ? ML_MIN(ValueName->Length, WriteBytes - MinimumLength) : 0;
+            if (CopyLen != 0)
+                CopyMemory(Information->Name, ValueName->Buffer, CopyLen);
             break;
         }
 
@@ -874,15 +875,26 @@ static NTSTATUS LepWriteVirtualKeyValue(
             PKEY_VALUE_FULL_INFORMATION Information =
                 (PKEY_VALUE_FULL_INFORMATION)KeyValueInformation;
             ULONG Alignment = InformationClass == KeyValueFullInformationAlign64 ? sizeof(ULONG64) : sizeof(ULONG);
-            Information->Type = DataType;
-            Information->NameLength = ValueName->Length;
-            Information->DataOffset = ROUND_UP(
+            ULONG DataOffset = ROUND_UP(
                 FIELD_OFFSET(KEY_VALUE_FULL_INFORMATION, Name) + ValueName->Length,
                 Alignment
             );
+            Information->Type = DataType;
+            Information->NameLength = ValueName->Length;
+            Information->DataOffset = DataOffset;
             Information->DataLength = DataLength;
-            CopyMemory(Information->Name, ValueName->Buffer, ValueName->Length);
-            CopyMemory(PtrAdd(Information, Information->DataOffset), Data, DataLength);
+            if (WriteBytes > MinimumLength)
+            {
+                ULONG NameCopy = ML_MIN(ValueName->Length, WriteBytes - MinimumLength);
+                if (NameCopy != 0)
+                    CopyMemory(Information->Name, ValueName->Buffer, NameCopy);
+            }
+            if (WriteBytes > DataOffset)
+            {
+                ULONG DataCopy = ML_MIN(DataLength, WriteBytes - DataOffset);
+                if (DataCopy != 0)
+                    CopyMemory(PtrAdd(Information, DataOffset), Data, DataCopy);
+            }
             break;
         }
 
@@ -892,7 +904,9 @@ static NTSTATUS LepWriteVirtualKeyValue(
                 (PKEY_VALUE_PARTIAL_INFORMATION)KeyValueInformation;
             Information->Type = DataType;
             Information->DataLength = DataLength;
-            CopyMemory(Information->Data, Data, DataLength);
+            ULONG CopyLen = WriteBytes > MinimumLength ? ML_MIN(DataLength, WriteBytes - MinimumLength) : 0;
+            if (CopyLen != 0)
+                CopyMemory(Information->Data, Data, CopyLen);
             break;
         }
 
@@ -902,10 +916,15 @@ static NTSTATUS LepWriteVirtualKeyValue(
                 (PKEY_VALUE_PARTIAL_INFORMATION_ALIGN64)KeyValueInformation;
             Information->Type = DataType;
             Information->DataLength = DataLength;
-            CopyMemory(Information->Data, Data, DataLength);
+            ULONG CopyLen = WriteBytes > MinimumLength ? ML_MIN(DataLength, WriteBytes - MinimumLength) : 0;
+            if (CopyLen != 0)
+                CopyMemory(Information->Data, Data, CopyLen);
             break;
         }
     }
+
+    if (Length < RequiredLength)
+        return STATUS_BUFFER_OVERFLOW;
 
     return STATUS_SUCCESS;
 }
@@ -1222,6 +1241,29 @@ LepNtQuerySystemInformation(
             HpSetFilterAction(BlockSystemCall);
 
             return STATUS_SUCCESS;
+
+        case SystemTimeOfDayInformation:
+            if (GlobalData->GetEnvironment()->EnableFakeTime != 0 &&
+                SystemInformation != nullptr &&
+                SystemInformationLength >= 2 * sizeof(LARGE_INTEGER))
+            {
+                HpSetFilterAction(BlockSystemCall);
+                Status = HpCallSysCall(
+                    NtQuerySystemInformation,
+                    SystemInformationClass,
+                    SystemInformation,
+                    SystemInformationLength,
+                    ReturnLength
+                );
+                if (NT_SUCCESS(Status))
+                {
+                    PLARGE_INTEGER Fields = (PLARGE_INTEGER)SystemInformation;
+                    // SYSTEM_TIMEOFDAY_INFORMATION: [0]=BootTime, [1]=CurrentTime
+                    Fields[1].QuadPart += GlobalData->GetEnvironment()->FakeTimeOffset;
+                }
+                return Status;
+            }
+            break;
     }
 
     return Status;
@@ -3041,6 +3083,10 @@ NTSTATUS LepGlobalData::HookNtdllRoutines(PVOID Ntdll)
 #endif
 
     RtlInitializeCriticalSectionAndSpinCount(&HookRoutineData.Ntdll.NtLock, 4000);
+
+    HookFakeTimeNtdll(Ntdll);
+    HookSaveDirMigration();
+    HookRegWriteTracker();
 
     return STATUS_SUCCESS;
 #endif

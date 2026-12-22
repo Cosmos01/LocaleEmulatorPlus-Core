@@ -1323,6 +1323,133 @@ namespace
             });
     }
 
+    NTSTATUS NTAPI HpNtCreateFile(
+        PHANDLE             FileHandle,
+        ACCESS_MASK         DesiredAccess,
+        POBJECT_ATTRIBUTES  ObjectAttributes,
+        PIO_STATUS_BLOCK    IoStatusBlock,
+        PLARGE_INTEGER      AllocationSize,
+        ULONG               FileAttributes,
+        ULONG               ShareAccess,
+        ULONG               CreateDisposition,
+        ULONG               CreateOptions,
+        PVOID               EaBuffer,
+        ULONG               EaLength
+    )
+    {
+        PSYSCALL_INFO SysCall = HppLookupSystemCall(HppGetGlobalInfo(), lep::HashExportName("NtCreateFile"));
+        PVOID Original = LookupSyscallOriginal(lep::HashExportName("NtCreateFile"));
+
+        auto CallOriginal = [&]() -> NTSTATUS
+        {
+            typedef NTSTATUS (NTAPI *PFN)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+            return ((PFN)Original)(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
+        };
+
+        return DispatchTypedFilter(SysCall, CallOriginal,
+            [&] (PVOID Callback, PSYSCALL_INFO Info, PSYSCALL_FILTER_INFO FltInfo) -> NTSTATUS
+            {
+                typedef NTSTATUS (HPCALL *FILTER)(HPARGS PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, PLARGE_INTEGER, ULONG, ULONG, ULONG, ULONG, PVOID, ULONG);
+                return ((FILTER)Callback)(Info, FltInfo, FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
+            });
+    }
+
+    NTSTATUS NTAPI HpNtOpenFile(
+        PHANDLE             FileHandle,
+        ACCESS_MASK         DesiredAccess,
+        POBJECT_ATTRIBUTES  ObjectAttributes,
+        PIO_STATUS_BLOCK    IoStatusBlock,
+        ULONG               ShareAccess,
+        ULONG               OpenOptions
+    )
+    {
+        PSYSCALL_INFO SysCall = HppLookupSystemCall(HppGetGlobalInfo(), lep::HashExportName("NtOpenFile"));
+        PVOID Original = LookupSyscallOriginal(lep::HashExportName("NtOpenFile"));
+
+        auto CallOriginal = [&]() -> NTSTATUS
+        {
+            typedef NTSTATUS (NTAPI *PFN)(PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, ULONG, ULONG);
+            return ((PFN)Original)(FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, ShareAccess, OpenOptions);
+        };
+
+        return DispatchTypedFilter(SysCall, CallOriginal,
+            [&] (PVOID Callback, PSYSCALL_INFO Info, PSYSCALL_FILTER_INFO FltInfo) -> NTSTATUS
+            {
+                typedef NTSTATUS (HPCALL *FILTER)(HPARGS PHANDLE, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, ULONG, ULONG);
+                return ((FILTER)Callback)(Info, FltInfo, FileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, ShareAccess, OpenOptions);
+            });
+    }
+
+    NTSTATUS NTAPI HpNtQueryAttributesFile(
+        POBJECT_ATTRIBUTES      ObjectAttributes,
+        PFILE_BASIC_INFORMATION FileInformation
+    )
+    {
+        PSYSCALL_INFO SysCall = HppLookupSystemCall(HppGetGlobalInfo(), lep::HashExportName("NtQueryAttributesFile"));
+        PVOID Original = LookupSyscallOriginal(lep::HashExportName("NtQueryAttributesFile"));
+
+        auto CallOriginal = [&]() -> NTSTATUS
+        {
+            typedef NTSTATUS (NTAPI *PFN)(POBJECT_ATTRIBUTES, PFILE_BASIC_INFORMATION);
+            return ((PFN)Original)(ObjectAttributes, FileInformation);
+        };
+
+        return DispatchTypedFilter(SysCall, CallOriginal,
+            [&] (PVOID Callback, PSYSCALL_INFO Info, PSYSCALL_FILTER_INFO FltInfo) -> NTSTATUS
+            {
+                typedef NTSTATUS (HPCALL *FILTER)(HPARGS POBJECT_ATTRIBUTES, PFILE_BASIC_INFORMATION);
+                return ((FILTER)Callback)(Info, FltInfo, ObjectAttributes, FileInformation);
+            });
+    }
+
+    NTSTATUS NTAPI HpNtQueryFullAttributesFile(
+        POBJECT_ATTRIBUTES              ObjectAttributes,
+        PFILE_NETWORK_OPEN_INFORMATION  FileInformation
+    )
+    {
+        PSYSCALL_INFO SysCall = HppLookupSystemCall(HppGetGlobalInfo(), lep::HashExportName("NtQueryFullAttributesFile"));
+        PVOID Original = LookupSyscallOriginal(lep::HashExportName("NtQueryFullAttributesFile"));
+
+        auto CallOriginal = [&]() -> NTSTATUS
+        {
+            typedef NTSTATUS (NTAPI *PFN)(POBJECT_ATTRIBUTES, PFILE_NETWORK_OPEN_INFORMATION);
+            return ((PFN)Original)(ObjectAttributes, FileInformation);
+        };
+
+        return DispatchTypedFilter(SysCall, CallOriginal,
+            [&] (PVOID Callback, PSYSCALL_INFO Info, PSYSCALL_FILTER_INFO FltInfo) -> NTSTATUS
+            {
+                typedef NTSTATUS (HPCALL *FILTER)(HPARGS POBJECT_ATTRIBUTES, PFILE_NETWORK_OPEN_INFORMATION);
+                return ((FILTER)Callback)(Info, FltInfo, ObjectAttributes, FileInformation);
+            });
+    }
+
+    NTSTATUS NTAPI HpNtSetValueKey(
+        HANDLE          KeyHandle,
+        PUNICODE_STRING ValueName,
+        ULONG           TitleIndex,
+        ULONG           Type,
+        PVOID           Data,
+        ULONG           DataSize
+    )
+    {
+        PSYSCALL_INFO SysCall = HppLookupSystemCall(HppGetGlobalInfo(), lep::HashExportName("NtSetValueKey"));
+        PVOID Original = LookupSyscallOriginal(lep::HashExportName("NtSetValueKey"));
+
+        auto CallOriginal = [&]() -> NTSTATUS
+        {
+            typedef NTSTATUS (NTAPI *PFN)(HANDLE, PUNICODE_STRING, ULONG, ULONG, PVOID, ULONG);
+            return ((PFN)Original)(KeyHandle, ValueName, TitleIndex, Type, Data, DataSize);
+        };
+
+        return DispatchTypedFilter(SysCall, CallOriginal,
+            [&] (PVOID Callback, PSYSCALL_INFO Info, PSYSCALL_FILTER_INFO FltInfo) -> NTSTATUS
+            {
+                typedef NTSTATUS (HPCALL *FILTER)(HPARGS HANDLE, PUNICODE_STRING, ULONG, ULONG, PVOID, ULONG);
+                return ((FILTER)Callback)(Info, FltInfo, KeyHandle, ValueName, TitleIndex, Type, Data, DataSize);
+            });
+    }
+
     PVOID FindWrapperByHash(ULONG RoutineHash)
     {
         RTL_OSVERSIONINFOW VersionInfo;
@@ -1330,6 +1457,10 @@ namespace
         switch (RoutineHash)
         {
             case lep::HashExportName("NtCreateUserProcess"):       return HpNtCreateUserProcess;
+            case lep::HashExportName("NtCreateFile"):              return HpNtCreateFile;
+            case lep::HashExportName("NtOpenFile"):                return HpNtOpenFile;
+            case lep::HashExportName("NtQueryAttributesFile"):     return HpNtQueryAttributesFile;
+            case lep::HashExportName("NtQueryFullAttributesFile"): return HpNtQueryFullAttributesFile;
             case lep::HashExportName("NtClose"):                   return HpNtClose;
             case lep::HashExportName("NtOpenKey"):                 return HpNtOpenKey;
             case lep::HashExportName("NtEnumerateKey"):            return HpNtEnumerateKey;
@@ -1337,6 +1468,7 @@ namespace
             case lep::HashExportName("NtQueryKey"):                return HpNtQueryKey;
             case lep::HashExportName("NtQuerySystemInformation"):  return HpNtQuerySystemInformation;
             case lep::HashExportName("NtQueryValueKey"):           return HpNtQueryValueKey;
+            case lep::HashExportName("NtSetValueKey"):             return HpNtSetValueKey;
             case lep::HashExportName("NtQueryLicenseValue"):       return HpNtQueryLicenseValue;
             case lep::HashExportName("NtInitializeNlsFiles"):      return HpNtInitializeNlsFiles;
             case lep::HashExportName("NtQueryDefaultLocale"):      return HpNtQueryDefaultLocale;
